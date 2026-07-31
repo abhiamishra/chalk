@@ -1,1 +1,76 @@
 @import "tailwindcss";
+
+/*
+ * "Iron & chalk" design tokens — CLAUDE.md §5.
+ * Dark, high-contrast, gym-lighting-legible. Numbers are the hero.
+ */
+@theme {
+  --color-bg: #15171a; /* graphite, not pure black */
+  --color-surface: #1f2227; /* raised cards / set rows */
+  --color-surface-raised: #262a30; /* one step up from surface, e.g. the hero set */
+  --color-chalk: #eceef0; /* primary text, near-white */
+  --color-muted: #8a9099; /* secondary text / labels */
+  --color-accent: #4c8dff; /* primary actions, focus ring, active set */
+  --color-accent-strong: #6ea1ff;
+  --color-logged: #3fb27f; /* completed-set / success signal */
+  --color-danger: #e0524c; /* destructive actions (remove set/exercise) */
+
+  /* Olympic plate colors — small weight-badge accents only, never full backgrounds */
+  --color-plate-red: #e23b3b;
+  --color-plate-blue: #2f6fe0;
+  --color-plate-yellow: #e8b23a;
+  --color-plate-green: #3fa34d;
+
+  --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+
+  /* A real type scale — the working set's numbers are the largest thing on screen. */
+  --text-hero: 4.5rem;
+  --text-hero--line-height: 1;
+  --text-hero--letter-spacing: -0.01em;
+  --text-scoreboard: 1.875rem;
+  --text-scoreboard--line-height: 1.1;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.3;
+  --text-label--letter-spacing: 0.02em;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-chalk);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+
+  /* Numbers use tabular figures everywhere digits stack, so set rows align
+     like a scoreboard — see CLAUDE.md §5. */
+  .font-display {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
+  /* Visible keyboard focus everywhere, not just the default UA outline. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
