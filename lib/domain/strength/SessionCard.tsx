@@ -165,8 +165,24 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
     await fetch(`/api/sets/${setId}`, { method: "DELETE" });
   }
 
+  function patchOverallRpe(overall_rpe: number) {
+    setSession((prev) => ({ ...prev, overall_rpe }));
+    schedule("session-overall-rpe", () => patchJson(`/api/session/${session.id}`, { overall_rpe }), 0);
+  }
+
+  function patchNotes(notes: string) {
+    setSession((prev) => ({ ...prev, notes }));
+    schedule("session-notes", () => patchJson(`/api/session/${session.id}`, { notes }));
+  }
+
+  function finishSession() {
+    const finished_at = new Date().toISOString();
+    setSession((prev) => ({ ...prev, finished_at }));
+    schedule("session-finish", () => patchJson(`/api/session/${session.id}`, { finished_at }), 0);
+  }
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-10 pt-6">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-28 pt-6">
       <header className="flex items-baseline justify-between gap-3">
         <input
           className="min-w-0 flex-1 rounded-lg bg-transparent font-display text-xl font-semibold tracking-tight text-chalk outline-none focus-visible:bg-surface"
@@ -211,6 +227,56 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
           </button>
         )}
       </div>
+
+      <section className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-label uppercase text-muted">Session effort</span>
+            <span className="font-display tabular-nums text-chalk">{session.overall_rpe ?? "—"}</span>
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={10}
+            step={1}
+            value={session.overall_rpe ?? 5}
+            onChange={(e) => patchOverallRpe(Number(e.target.value))}
+            aria-label="Session effort (1-10)"
+            className="mt-2 w-full accent-accent"
+          />
+        </div>
+        <textarea
+          value={session.notes ?? ""}
+          onChange={(e) => patchNotes(e.target.value)}
+          placeholder="Notes (optional)"
+          rows={2}
+          name="session-notes"
+          autoComplete="off"
+          className="w-full resize-none rounded-lg bg-surface-raised px-3 py-2 text-chalk outline-none placeholder:text-muted"
+        />
+      </section>
+
+      <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-white/5 bg-surface/95 backdrop-blur">
+        <div
+          className="mx-auto max-w-md p-4"
+          style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+        >
+          {session.finished_at ? (
+            <div className="flex items-center justify-center gap-2 rounded-xl bg-surface-raised py-3 text-logged">
+              <span aria-hidden>✓</span>
+              <span className="font-medium">Finished</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={finishSession}
+              className="w-full rounded-xl bg-accent py-3 font-medium text-chalk"
+            >
+              Finish session
+            </button>
+          )}
+        </div>
+      </nav>
     </main>
   );
 }
@@ -309,55 +375,100 @@ function SetRow({
   ) => void;
   onRemove: () => void;
 }) {
-  const rpeLabel = set.rpe ?? "—";
-
   return (
     <div
-      className={`flex items-center gap-2 rounded-lg px-3 ${isCurrent ? "bg-surface-raised py-3" : "py-2"}`}
+      className={`flex flex-col gap-2 rounded-lg px-3 ${isCurrent ? "bg-surface-raised py-3" : "py-2"}`}
     >
-      <span className={`w-8 shrink-0 text-label uppercase ${set.completed ? "text-logged" : "text-muted"}`}>
-        #{index + 1}
-      </span>
+      <div className="flex items-center gap-2">
+        <span className={`w-8 shrink-0 text-label uppercase ${set.completed ? "text-logged" : "text-muted"}`}>
+          #{index + 1}
+        </span>
 
-      <div className="flex flex-1 items-center gap-2">
-        <EditableNumber
-          value={set.weight}
-          onCommit={(weight) => onPatch({ weight })}
-          size={isCurrent ? "lg" : "sm"}
-          ariaLabel="Weight"
-        />
-        <span className="text-label text-muted">lb</span>
-        <span className="text-muted">×</span>
-        <EditableNumber
-          value={set.reps}
-          onCommit={(reps) => onPatch({ reps })}
-          size={isCurrent ? "lg" : "sm"}
-          ariaLabel="Reps"
-        />
-        <span className="text-label text-muted">RPE {rpeLabel}</span>
+        <div className="flex flex-1 items-center gap-2">
+          <EditableNumber
+            value={set.weight}
+            onCommit={(weight) => onPatch({ weight })}
+            size={isCurrent ? "lg" : "sm"}
+            ariaLabel="Weight"
+          />
+          <span className="text-label text-muted">lb</span>
+          <span className="text-muted">×</span>
+          <EditableNumber
+            value={set.reps}
+            onCommit={(reps) => onPatch({ reps })}
+            size={isCurrent ? "lg" : "sm"}
+            ariaLabel="Reps"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onPatch({ completed: !set.completed }, 0)}
+          aria-label={set.completed ? "Mark set not done" : "Mark set done"}
+          aria-pressed={set.completed}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg transition-colors ${
+            set.completed
+              ? "bg-logged text-bg"
+              : "border-2 border-muted/40 text-transparent hover:border-accent"
+          }`}
+        >
+          ✓
+        </button>
+
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label="Remove set"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-2xl text-danger transition-colors hover:bg-danger/10"
+        >
+          ×
+        </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onPatch({ completed: !set.completed }, 0)}
-        aria-label={set.completed ? "Mark set not done" : "Mark set done"}
-        aria-pressed={set.completed}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg transition-colors ${
-          set.completed
-            ? "bg-logged text-bg"
-            : "border-2 border-muted/40 text-transparent hover:border-accent"
-        }`}
-      >
-        ✓
-      </button>
+      <div className="flex items-center gap-2 pl-10">
+        <span className="text-label text-muted">RPE</span>
+        <RpeStepper value={set.rpe} onChange={(rpe) => onPatch({ rpe }, 0)} />
+      </div>
+    </div>
+  );
+}
 
+/** Per-set effort stepper, 6-10 in 0.5 steps — distinct from the plain
+ * tap-to-edit weight/reps fields per CLAUDE.md §15 phase split. Stepping
+ * down from 6 clears it back to unset. */
+function RpeStepper({
+  value,
+  onChange,
+}: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+}) {
+  function decrement() {
+    if (value === null) return;
+    onChange(value - 0.5 < 6 ? null : value - 0.5);
+  }
+  function increment() {
+    onChange(value === null ? 6 : Math.min(10, value + 0.5));
+  }
+
+  return (
+    <div className="flex items-center gap-1.5">
       <button
         type="button"
-        onClick={onRemove}
-        aria-label="Remove set"
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-2xl text-danger transition-colors hover:bg-danger/10"
+        onClick={decrement}
+        aria-label="Decrease RPE"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bg text-muted hover:text-chalk"
       >
-        ×
+        −
+      </button>
+      <span className="w-7 text-center font-display tabular-nums text-chalk">{value ?? "—"}</span>
+      <button
+        type="button"
+        onClick={increment}
+        aria-label="Increase RPE"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-bg text-muted hover:text-chalk"
+      >
+        +
       </button>
     </div>
   );

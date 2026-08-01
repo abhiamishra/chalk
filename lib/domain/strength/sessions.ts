@@ -225,8 +225,8 @@ export function serializeSession(session: SessionWithDetails) {
     name: session.name,
     overall_rpe: session.overallRpe,
     notes: session.notes,
-    created_at: session.createdAt,
-    finished_at: session.finishedAt,
+    created_at: session.createdAt.toISOString(),
+    finished_at: session.finishedAt ? session.finishedAt.toISOString() : null,
     exercises: session.exercises.map((exercise) => ({
       id: exercise.id,
       name: exercise.name,
