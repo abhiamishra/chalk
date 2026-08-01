@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateSession } from "@/lib/domain/strength/sessions";
+import { deleteEmptySession, updateSession } from "@/lib/domain/strength/sessions";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -34,4 +34,21 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     created_at: row.createdAt,
     finished_at: row.finishedAt,
   });
+}
+
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const sessionId = Number(id);
+  if (!Number.isInteger(sessionId)) {
+    return NextResponse.json({ error: "invalid id" }, { status: 400 });
+  }
+
+  const result = await deleteEmptySession(sessionId);
+  if (result === "not-found") {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+  if (result === "not-empty") {
+    return NextResponse.json({ error: "session has exercises" }, { status: 409 });
+  }
+  return new NextResponse(null, { status: 204 });
 }

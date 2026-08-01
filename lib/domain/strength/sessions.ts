@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../core/db";
 import { getSettings } from "../../core/settings";
 import { getTodayInTimezone } from "../../core/time";
@@ -140,6 +140,63 @@ export async function addSet(exerciseId: number, copyLast: boolean): Promise<Set
 // list ("Set 1, 2, 3…"), not this raw number, so no renumbering is needed here.
 export async function deleteSet(id: number): Promise<void> {
   await db.delete(sets).where(eq(sets.id, id));
+}
+
+/** Undo for "Start a session anyway": only deletes if no exercises have been
+ * added yet, so it can never discard a session with real logged data. */
+export async function deleteEmptySession(id: number): Promise<"deleted" | "not-empty" | "not-found"> {
+  const [session] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+  if (!session) return "not-found";
+
+  const [exerciseRow] = await db
+    .select({ id: sessionExercises.id })
+    .from(sessionExercises)
+    .where(eq(sessionExercises.sessionId, id))
+    .limit(1);
+  if (exerciseRow) return "not-empty";
+
+  await db.delete(sessions).where(eq(sessions.id, id));
+  return "deleted";
+}
+
+export type SessionHistoryEntry = {
+  id: number;
+  date: string;
+  name: string;
+  finishedAt: Date | null;
+  overallRpe: number | null;
+  exerciseCount: number;
+  completedSetCount: number;
+};
+
+/** Past sessions, most recent first. Inner-joins session_exercises so
+ * abandoned "start a session anyway" sessions with nothing logged (see
+ * deleteEmptySession) never show up here even if one slips through. */
+export async function getSessionHistory(limit = 60): Promise<SessionHistoryEntry[]> {
+  const rows = await db
+    .select({
+      id: sessions.id,
+      date: sessions.date,
+      name: sessions.name,
+      finishedAt: sessions.finishedAt,
+      overallRpe: sessions.overallRpe,
+      exerciseCount: sql<number>`count(distinct ${sessionExercises.id})::int`,
+      completedSetCount: sql<number>`count(${sets.id}) filter (where ${sets.completed})::int`,
+    })
+    .from(sessions)
+    .innerJoin(sessionExercises, eq(sessionExercises.sessionId, sessions.id))
+    .leftJoin(sets, eq(sets.sessionExerciseId, sessionExercises.id))
+    .groupBy(sessions.id)
+    .orderBy(desc(sessions.date))
+    .limit(limit);
+
+  return rows;
+}
+
+export async function getSessionById(id: number): Promise<SessionWithDetails | undefined> {
+  const [session] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+  if (!session) return undefined;
+  return attachDetails(session);
 }
 
 async function getSessionByDate(date: string): Promise<SessionWithDetails | undefined> {

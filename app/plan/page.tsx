@@ -24,9 +24,14 @@ export default async function PlanPage() {
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-6">
       <header className="flex items-center justify-between">
         <h1 className="font-display text-xl font-semibold tracking-tight">Your plan</h1>
-        <Link href="/" className="text-label text-accent-strong">
-          Back to today
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link href="/history" className="text-label text-accent-strong">
+            History
+          </Link>
+          <Link href="/" className="text-label text-accent-strong">
+            Back to today
+          </Link>
+        </div>
       </header>
       <p className="text-label text-muted">
         Edit any day any time — changes apply to future sessions, not ones you&apos;ve already logged.

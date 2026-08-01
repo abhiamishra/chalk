@@ -1,21 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { formatDateLabel } from "./format";
 import { StartAnywayButton } from "./StartAnywayButton";
 import type { serializeSession } from "./sessions";
 
 export type SerializedSession = ReturnType<typeof serializeSession>;
 type SerializedExercise = SerializedSession["exercises"][number];
 type SerializedSet = SerializedExercise["sets"][number];
-
-function formatDateLabel(dateStr: string): string {
-  // Parse Y/M/D as plain calendar components (not a UTC instant) so the
-  // weekday can't drift a day depending on the server's local timezone.
-  const [year, month, day] = dateStr.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(date);
-}
 
 export function RestState({ planDayName }: { planDayName: string }) {
   return (
@@ -26,9 +20,14 @@ export function RestState({ planDayName }: { planDayName: string }) {
         {planDayName === "Rest" ? "No session planned for today." : `${planDayName} is a rest day.`}
       </p>
       <StartAnywayButton />
-      <Link href="/plan" className="text-label text-accent-strong">
-        Edit your plan
-      </Link>
+      <div className="flex items-center gap-4">
+        <Link href="/plan" className="text-label text-accent-strong">
+          Edit your plan
+        </Link>
+        <Link href="/history" className="text-label text-accent-strong">
+          History
+        </Link>
+      </div>
     </main>
   );
 }
@@ -78,9 +77,17 @@ async function patchJson(url: string, body: unknown) {
 }
 
 export function SessionCard({ session: initialSession }: { session: SerializedSession }) {
+  const router = useRouter();
   const [session, setSession] = useState(initialSession);
   const [addingExercise, setAddingExercise] = useState(false);
+  const [leavingRest, setLeavingRest] = useState(false);
   const { schedule, status } = useAutosave();
+
+  async function backToRestDay() {
+    setLeavingRest(true);
+    await fetch(`/api/session/${session.id}`, { method: "DELETE" });
+    router.refresh();
+  }
 
   function patchSessionName(name: string) {
     setSession((prev) => ({ ...prev, name }));
@@ -195,6 +202,9 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
         <div className="flex shrink-0 items-center gap-3">
           <AutosaveIndicator status={status} />
           <span className="text-label uppercase text-muted">{formatDateLabel(session.date)}</span>
+          <Link href="/history" className="text-label text-accent-strong">
+            History
+          </Link>
           <Link href="/plan" className="text-label text-accent-strong">
             Plan
           </Link>
@@ -202,7 +212,19 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
       </header>
 
       <div className="flex flex-col gap-3">
-        {session.exercises.length === 0 && <p className="text-label text-muted">No exercises yet.</p>}
+        {session.exercises.length === 0 && (
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-label text-muted">No exercises yet.</p>
+            <button
+              type="button"
+              onClick={backToRestDay}
+              disabled={leavingRest}
+              className="text-label text-accent-strong disabled:opacity-50"
+            >
+              {leavingRest ? "…" : "Not training today? Back to rest day"}
+            </button>
+          </div>
+        )}
         {session.exercises.map((exercise) => (
           <ExerciseSection
             key={exercise.id}
