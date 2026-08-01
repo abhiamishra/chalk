@@ -5,7 +5,7 @@ const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
 // Single-user auth (§12): the NFC Shortcut opens /?k=<APP_TOKEN>. The token
 // itself never touches the NFC tag — only the Shortcut injects it.
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const appToken = process.env.APP_TOKEN;
   if (!appToken) {
     return new NextResponse("Server misconfigured: APP_TOKEN is not set.", { status: 500 });
