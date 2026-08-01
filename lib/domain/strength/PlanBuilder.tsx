@@ -281,7 +281,7 @@ function ExerciseCard({
           type="button"
           onClick={onRemove}
           aria-label="Remove exercise"
-          className="shrink-0 rounded-md p-2 text-danger"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-2xl text-danger transition-colors hover:bg-danger/10"
         >
           ×
         </button>

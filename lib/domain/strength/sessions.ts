@@ -93,6 +93,55 @@ export async function updateSet(
   return row;
 }
 
+export async function addSessionExercise(
+  sessionId: number,
+  name: string,
+): Promise<SessionExercise & { sets: SetRow[] }> {
+  const existing = await db
+    .select({ id: sessionExercises.id })
+    .from(sessionExercises)
+    .where(eq(sessionExercises.sessionId, sessionId));
+  const orderIndex = existing.length;
+  const [row] = await db.insert(sessionExercises).values({ sessionId, name, orderIndex }).returning();
+  return { ...row, sets: [] };
+}
+
+export async function deleteSessionExercise(id: number): Promise<void> {
+  await db.delete(sessionExercises).where(eq(sessionExercises.id, id));
+}
+
+export async function addSet(exerciseId: number, copyLast: boolean): Promise<SetRow> {
+  const existingSets = await db
+    .select()
+    .from(sets)
+    .where(eq(sets.sessionExerciseId, exerciseId))
+    .orderBy(asc(sets.setNumber));
+  const last = existingSets[existingSets.length - 1];
+  const nextNumber = (last?.setNumber ?? 0) + 1;
+
+  const values =
+    copyLast && last
+      ? {
+          sessionExerciseId: exerciseId,
+          setNumber: nextNumber,
+          weight: last.weight,
+          reps: last.reps,
+          rpe: last.rpe,
+          completed: false,
+        }
+      : { sessionExerciseId: exerciseId, setNumber: nextNumber, completed: false };
+
+  const [row] = await db.insert(sets).values(values).returning();
+  return row;
+}
+
+// set_number is a stable, strictly-increasing insertion order per exercise —
+// it may have gaps after a delete. The UI displays the set's position in the
+// list ("Set 1, 2, 3…"), not this raw number, so no renumbering is needed here.
+export async function deleteSet(id: number): Promise<void> {
+  await db.delete(sets).where(eq(sets.id, id));
+}
+
 async function getSessionByDate(date: string): Promise<SessionWithDetails | undefined> {
   const [session] = await db.select().from(sessions).where(eq(sessions.date, date)).limit(1);
   if (!session) return undefined;

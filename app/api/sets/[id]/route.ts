@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateSet } from "@/lib/domain/strength/sessions";
+import { deleteSet, updateSet } from "@/lib/domain/strength/sessions";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -27,4 +27,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     rpe: row.rpe,
     completed: row.completed,
   });
+}
+
+export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const setId = Number(id);
+  if (!Number.isInteger(setId)) {
+    return NextResponse.json({ error: "invalid id" }, { status: 400 });
+  }
+  await deleteSet(setId);
+  return new NextResponse(null, { status: 204 });
 }

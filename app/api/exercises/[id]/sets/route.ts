@@ -1,0 +1,26 @@
+import { NextRequest, NextResponse } from "next/server";
+import { addSet } from "@/lib/domain/strength/sessions";
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const exerciseId = Number(id);
+  if (!Number.isInteger(exerciseId)) {
+    return NextResponse.json({ error: "invalid id" }, { status: 400 });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const copyLast = body.copyLast === true;
+
+  const row = await addSet(exerciseId, copyLast);
+  return NextResponse.json(
+    {
+      id: row.id,
+      set_number: row.setNumber,
+      weight: row.weight,
+      reps: row.reps,
+      rpe: row.rpe,
+      completed: row.completed,
+    },
+    { status: 201 },
+  );
+}

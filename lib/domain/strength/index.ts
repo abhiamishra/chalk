@@ -11,6 +11,10 @@ export {
   updateSession,
   updateSessionExercise,
   updateSet,
+  addSessionExercise,
+  deleteSessionExercise,
+  addSet,
+  deleteSet,
 } from "./sessions";
 
 export const domainName = "strength" as const;

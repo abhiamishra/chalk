@@ -79,6 +79,7 @@ async function patchJson(url: string, body: unknown) {
 
 export function SessionCard({ session: initialSession }: { session: SerializedSession }) {
   const [session, setSession] = useState(initialSession);
+  const [addingExercise, setAddingExercise] = useState(false);
   const { schedule, status } = useAutosave();
 
   function patchSessionName(name: string) {
@@ -116,6 +117,54 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
     schedule(`set-${setId}-${Object.keys(patch).join(",")}`, () => patchJson(`/api/sets/${setId}`, patch), delay);
   }
 
+  async function addExercise(name: string) {
+    const res = await fetch(`/api/session/${session.id}/exercises`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) return;
+    const created: SerializedExercise = await res.json();
+    setSession((prev) => ({ ...prev, exercises: [...prev.exercises, created] }));
+    setAddingExercise(false);
+  }
+
+  async function removeExercise(exerciseId: number) {
+    setSession((prev) => ({
+      ...prev,
+      exercises: prev.exercises.filter((exercise) => exercise.id !== exerciseId),
+    }));
+    await fetch(`/api/exercises/${exerciseId}`, { method: "DELETE" });
+  }
+
+  async function addSetToExercise(exerciseId: number, copyLast: boolean) {
+    const res = await fetch(`/api/exercises/${exerciseId}/sets`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ copyLast }),
+    });
+    if (!res.ok) return;
+    const created: SerializedSet = await res.json();
+    setSession((prev) => ({
+      ...prev,
+      exercises: prev.exercises.map((exercise) =>
+        exercise.id === exerciseId ? { ...exercise, sets: [...exercise.sets, created] } : exercise,
+      ),
+    }));
+  }
+
+  async function removeSet(exerciseId: number, setId: number) {
+    setSession((prev) => ({
+      ...prev,
+      exercises: prev.exercises.map((exercise) =>
+        exercise.id === exerciseId
+          ? { ...exercise, sets: exercise.sets.filter((set) => set.id !== setId) }
+          : exercise,
+      ),
+    }));
+    await fetch(`/api/sets/${setId}`, { method: "DELETE" });
+  }
+
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-10 pt-6">
       <header className="flex items-baseline justify-between gap-3">
@@ -143,9 +192,24 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
             key={exercise.id}
             exercise={exercise}
             onPatchExercise={(patch) => patchExercise(exercise.id, patch)}
+            onRemoveExercise={() => removeExercise(exercise.id)}
             onPatchSet={(setId, patch, delay) => patchSet(exercise.id, setId, patch, delay)}
+            onAddSet={(copyLast) => addSetToExercise(exercise.id, copyLast)}
+            onRemoveSet={(setId) => removeSet(exercise.id, setId)}
           />
         ))}
+
+        {addingExercise ? (
+          <AddExerciseForm onCancel={() => setAddingExercise(false)} onSubmit={addExercise} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAddingExercise(true)}
+            className="rounded-xl bg-surface px-4 py-3 text-left text-label text-muted hover:text-chalk"
+          >
+            + Add exercise
+          </button>
+        )}
       </div>
     </main>
   );
@@ -154,38 +218,76 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
 function ExerciseSection({
   exercise,
   onPatchExercise,
+  onRemoveExercise,
   onPatchSet,
+  onAddSet,
+  onRemoveSet,
 }: {
   exercise: SerializedExercise;
   onPatchExercise: (patch: Partial<Pick<SerializedExercise, "name">>) => void;
+  onRemoveExercise: () => void;
   onPatchSet: (
     setId: number,
     patch: Partial<Pick<SerializedSet, "weight" | "reps" | "rpe" | "completed">>,
     delay?: number,
   ) => void;
+  onAddSet: (copyLast: boolean) => void;
+  onRemoveSet: (setId: number) => void;
 }) {
   const currentIndex = exercise.sets.findIndex((set) => !set.completed);
 
   return (
     <section className="rounded-2xl bg-surface p-4">
-      <input
-        className="w-full min-w-0 rounded-lg bg-transparent font-display text-base font-medium text-chalk outline-none focus-visible:bg-surface-raised"
-        value={exercise.name}
-        onChange={(e) => onPatchExercise({ name: e.target.value })}
-        aria-label="Exercise name"
-        name={`exercise-title-${exercise.id}`}
-        autoComplete="off"
-      />
+      <div className="flex items-center gap-2">
+        <input
+          className="min-w-0 flex-1 rounded-lg bg-transparent font-display text-base font-medium text-chalk outline-none focus-visible:bg-surface-raised"
+          value={exercise.name}
+          onChange={(e) => onPatchExercise({ name: e.target.value })}
+          aria-label="Exercise name"
+          name={`exercise-title-${exercise.id}`}
+          autoComplete="off"
+        />
+        <button
+          type="button"
+          onClick={onRemoveExercise}
+          aria-label="Remove exercise"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-2xl text-danger transition-colors hover:bg-danger/10"
+        >
+          ×
+        </button>
+      </div>
+
       <div className="mt-3 flex flex-col gap-1.5">
         {exercise.sets.length === 0 && <p className="text-label text-muted">No sets yet.</p>}
         {exercise.sets.map((set, index) => (
           <SetRow
             key={set.id}
             set={set}
+            index={index}
             isCurrent={index === currentIndex}
             onPatch={(patch, delay) => onPatchSet(set.id, patch, delay)}
+            onRemove={() => onRemoveSet(set.id)}
           />
         ))}
+      </div>
+
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={() => onAddSet(false)}
+          className="rounded-lg bg-surface-raised px-3 py-2 text-label text-muted hover:text-chalk"
+        >
+          + Add set
+        </button>
+        {exercise.sets.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onAddSet(true)}
+            className="rounded-lg bg-surface-raised px-3 py-2 text-label text-muted hover:text-chalk"
+          >
+            Copy last set
+          </button>
+        )}
       </div>
     </section>
   );
@@ -193,26 +295,28 @@ function ExerciseSection({
 
 function SetRow({
   set,
+  index,
   isCurrent,
   onPatch,
+  onRemove,
 }: {
   set: SerializedSet;
+  index: number;
   isCurrent: boolean;
   onPatch: (
     patch: Partial<Pick<SerializedSet, "weight" | "reps" | "rpe" | "completed">>,
     delay?: number,
   ) => void;
+  onRemove: () => void;
 }) {
   const rpeLabel = set.rpe ?? "—";
 
   return (
     <div
-      className={`flex items-center gap-3 rounded-lg px-3 ${
-        isCurrent ? "bg-surface-raised py-3" : "py-2"
-      }`}
+      className={`flex items-center gap-2 rounded-lg px-3 ${isCurrent ? "bg-surface-raised py-3" : "py-2"}`}
     >
-      <span className={`w-10 shrink-0 text-label uppercase ${set.completed ? "text-logged" : "text-muted"}`}>
-        #{set.set_number}
+      <span className={`w-8 shrink-0 text-label uppercase ${set.completed ? "text-logged" : "text-muted"}`}>
+        #{index + 1}
       </span>
 
       <div className="flex flex-1 items-center gap-2">
@@ -245,6 +349,15 @@ function SetRow({
         }`}
       >
         ✓
+      </button>
+
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label="Remove set"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-2xl text-danger transition-colors hover:bg-danger/10"
+      >
+        ×
       </button>
     </div>
   );
@@ -286,5 +399,44 @@ function EditableNumber({
       }}
       aria-label={ariaLabel}
     />
+  );
+}
+
+function AddExerciseForm({
+  onCancel,
+  onSubmit,
+}: {
+  onCancel: () => void;
+  onSubmit: (name: string) => void;
+}) {
+  const [name, setName] = useState("");
+
+  return (
+    <form
+      className="flex items-center gap-3 rounded-xl bg-surface p-3"
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        onSubmit(trimmed);
+      }}
+    >
+      <input
+        className="min-w-0 flex-1 rounded-md bg-surface-raised px-3 py-2 font-display text-base text-chalk outline-none"
+        placeholder="Exercise title"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        name="new-session-exercise-title"
+        autoComplete="off"
+        autoFocus
+      />
+      <button type="submit" className="rounded-md bg-accent px-3 py-2 text-chalk">
+        Add
+      </button>
+      <button type="button" onClick={onCancel} className="text-muted">
+        Cancel
+      </button>
+    </form>
   );
 }

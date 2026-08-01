@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateSessionExercise } from "@/lib/domain/strength/sessions";
+import { deleteSessionExercise, updateSessionExercise } from "@/lib/domain/strength/sessions";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -23,4 +23,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     order_index: row.orderIndex,
     source_plan_exercise_id: row.sourcePlanExerciseId,
   });
+}
+
+export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const exerciseId = Number(id);
+  if (!Number.isInteger(exerciseId)) {
+    return NextResponse.json({ error: "invalid id" }, { status: 400 });
+  }
+  await deleteSessionExercise(exerciseId);
+  return new NextResponse(null, { status: 204 });
 }
