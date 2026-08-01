@@ -47,12 +47,13 @@ export async function getTodaySessionOrRest(): Promise<TodayResult> {
   return { status: "session", session };
 }
 
-/** "Start a session anyway" on a rest day — creates an empty session for today. */
+/** "Start a session anyway" on a rest day — creates an empty session for today.
+ * Named generically ("Session") rather than copying the rest day's name, since
+ * the user is explicitly overriding rest — they rename it via inline editing. */
 export async function startSessionAnyway(): Promise<SessionWithDetails> {
   const settings = await getSettings();
-  const { date, weekday } = getTodayInTimezone(settings.timezone);
-  const planDay = await getPlanDayByWeekday(weekday);
-  const { session } = await ensureSessionRow(date, planDay?.name ?? "Session");
+  const { date } = getTodayInTimezone(settings.timezone);
+  const { session } = await ensureSessionRow(date, "Session");
   return attachDetails(session);
 }
 
