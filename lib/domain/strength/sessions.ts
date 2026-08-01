@@ -1,0 +1,159 @@
+import { asc, eq, inArray } from "drizzle-orm";
+import { db } from "../../core/db";
+import { getSettings } from "../../core/settings";
+import { getTodayInTimezone } from "../../core/time";
+import { getPlanDayByWeekday, type PlanDayWithExercises } from "./planDays";
+import {
+  sessionExercises,
+  sessions,
+  sets,
+  type Session,
+  type SessionExercise,
+  type SetRow,
+} from "./schema";
+
+export type SessionWithDetails = Session & {
+  exercises: (SessionExercise & { sets: SetRow[] })[];
+};
+
+export type TodayResult =
+  | { status: "rest"; date: string; planDayName: string }
+  | { status: "session"; session: SessionWithDetails };
+
+/**
+ * Today's session per CLAUDE.md §6: returns the existing session for
+ * today's calendar date (in settings.timezone) if one exists; otherwise,
+ * if today's plan day is a rest day (or has no exercises), returns a rest
+ * state without creating anything; otherwise creates the session by
+ * copying today's plan day and returns it.
+ */
+export async function getTodaySessionOrRest(): Promise<TodayResult> {
+  const settings = await getSettings();
+  const { date, weekday } = getTodayInTimezone(settings.timezone);
+
+  const existing = await getSessionByDate(date);
+  if (existing) {
+    return { status: "session", session: existing };
+  }
+
+  const planDay = await getPlanDayByWeekday(weekday);
+  const isRestDay = !planDay || planDay.isRest || planDay.exercises.length === 0;
+
+  if (isRestDay) {
+    return { status: "rest", date, planDayName: planDay?.name ?? "Rest" };
+  }
+
+  const session = await createSessionFromPlan(date, planDay);
+  return { status: "session", session };
+}
+
+/** "Start a session anyway" on a rest day — creates an empty session for today. */
+export async function startSessionAnyway(): Promise<SessionWithDetails> {
+  const settings = await getSettings();
+  const { date, weekday } = getTodayInTimezone(settings.timezone);
+  const planDay = await getPlanDayByWeekday(weekday);
+  const { session } = await ensureSessionRow(date, planDay?.name ?? "Session");
+  return attachDetails(session);
+}
+
+async function getSessionByDate(date: string): Promise<SessionWithDetails | undefined> {
+  const [session] = await db.select().from(sessions).where(eq(sessions.date, date)).limit(1);
+  if (!session) return undefined;
+  return attachDetails(session);
+}
+
+/** Inserts today's session row, tolerating the first-load race via the
+ * unique constraint on sessions.date — the loser re-selects the winner's row. */
+async function ensureSessionRow(date: string, name: string): Promise<{ session: Session; created: boolean }> {
+  const inserted = await db
+    .insert(sessions)
+    .values({ date, name })
+    .onConflictDoNothing({ target: sessions.date })
+    .returning();
+  if (inserted[0]) {
+    return { session: inserted[0], created: true };
+  }
+  const [existing] = await db.select().from(sessions).where(eq(sessions.date, date)).limit(1);
+  return { session: existing, created: false };
+}
+
+async function createSessionFromPlan(
+  date: string,
+  planDay: PlanDayWithExercises,
+): Promise<SessionWithDetails> {
+  const { session, created } = await ensureSessionRow(date, planDay.name);
+  if (!created) {
+    // Lost the race to a concurrent request — that request already populated it.
+    return attachDetails(session);
+  }
+
+  for (const [index, planExercise] of planDay.exercises.entries()) {
+    const [sessionExercise] = await db
+      .insert(sessionExercises)
+      .values({
+        sessionId: session.id,
+        name: planExercise.name,
+        orderIndex: index,
+        sourcePlanExerciseId: planExercise.id,
+      })
+      .returning();
+
+    const setRows = Array.from({ length: planExercise.targetSets }, (_, i) => ({
+      sessionExerciseId: sessionExercise.id,
+      setNumber: i + 1,
+      completed: false,
+    }));
+    if (setRows.length > 0) {
+      await db.insert(sets).values(setRows);
+    }
+  }
+
+  return attachDetails(session);
+}
+
+async function attachDetails(session: Session): Promise<SessionWithDetails> {
+  const exercises = await db
+    .select()
+    .from(sessionExercises)
+    .where(eq(sessionExercises.sessionId, session.id))
+    .orderBy(asc(sessionExercises.orderIndex));
+
+  const exerciseIds = exercises.map((exercise) => exercise.id);
+  const allSets = exerciseIds.length
+    ? await db.select().from(sets).where(inArray(sets.sessionExerciseId, exerciseIds)).orderBy(asc(sets.setNumber))
+    : [];
+
+  return {
+    ...session,
+    exercises: exercises.map((exercise) => ({
+      ...exercise,
+      sets: allSets.filter((set) => set.sessionExerciseId === exercise.id),
+    })),
+  };
+}
+
+export function serializeSession(session: SessionWithDetails) {
+  return {
+    id: session.id,
+    date: session.date,
+    name: session.name,
+    overall_rpe: session.overallRpe,
+    notes: session.notes,
+    created_at: session.createdAt,
+    finished_at: session.finishedAt,
+    exercises: session.exercises.map((exercise) => ({
+      id: exercise.id,
+      name: exercise.name,
+      order_index: exercise.orderIndex,
+      source_plan_exercise_id: exercise.sourcePlanExerciseId,
+      sets: exercise.sets.map((set) => ({
+        id: set.id,
+        set_number: set.setNumber,
+        weight: set.weight,
+        reps: set.reps,
+        rpe: set.rpe,
+        completed: set.completed,
+      })),
+    })),
+  };
+}

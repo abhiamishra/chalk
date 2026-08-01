@@ -4,5 +4,6 @@
 export * as schema from "./schema";
 export { starterPreset } from "./seedPlans";
 export { ensurePlanDaysSeeded, getWeeklyPlan, getPlanDayByWeekday, applyPreset } from "./planDays";
+export { getTodaySessionOrRest, startSessionAnyway, serializeSession } from "./sessions";
 
 export const domainName = "strength" as const;
