@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function CardPage() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 pb-28 pt-6">
@@ -5,7 +7,9 @@ export default function CardPage() {
         <h1 className="font-display text-xl font-semibold tracking-tight">
           Push day
         </h1>
-        <span className="text-label uppercase text-muted">Thu, Jul 31</span>
+        <Link href="/plan" className="text-label text-accent-strong">
+          Plan
+        </Link>
       </header>
 
       <section className="rounded-2xl bg-surface-raised p-5">

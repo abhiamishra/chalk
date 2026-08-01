@@ -1,0 +1,37 @@
+import Link from "next/link";
+import { getWeeklyPlan } from "@/lib/domain/strength/planDays";
+import { PlanBuilder, type PlanDayData } from "@/lib/domain/strength/PlanBuilder";
+
+export default async function PlanPage() {
+  const days = await getWeeklyPlan();
+
+  const initialDays: PlanDayData[] = days.map((day) => ({
+    id: day.id,
+    weekday: day.weekday,
+    name: day.name,
+    is_rest: day.isRest,
+    exercises: day.exercises.map((exercise) => ({
+      id: exercise.id,
+      name: exercise.name,
+      order_index: exercise.orderIndex,
+      target_sets: exercise.targetSets,
+      target_reps: exercise.targetReps,
+      target_weight: exercise.targetWeight,
+    })),
+  }));
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-6">
+      <header className="flex items-center justify-between">
+        <h1 className="font-display text-xl font-semibold tracking-tight">Your plan</h1>
+        <Link href="/" className="text-label text-accent-strong">
+          Back to today
+        </Link>
+      </header>
+      <p className="text-label text-muted">
+        Edit any day any time — changes apply to future sessions, not ones you&apos;ve already logged.
+      </p>
+      <PlanBuilder initialDays={initialDays} />
+    </main>
+  );
+}
