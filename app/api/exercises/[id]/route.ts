@@ -1,0 +1,26 @@
+import { NextRequest, NextResponse } from "next/server";
+import { updateSessionExercise } from "@/lib/domain/strength/sessions";
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const exerciseId = Number(id);
+  if (!Number.isInteger(exerciseId)) {
+    return NextResponse.json({ error: "invalid id" }, { status: 400 });
+  }
+
+  const body = await request.json();
+  const patch: { name?: string; orderIndex?: number } = {};
+  if (typeof body.name === "string") patch.name = body.name;
+  if (body.order_index !== undefined) patch.orderIndex = Number(body.order_index);
+
+  const row = await updateSessionExercise(exerciseId, patch);
+  if (!row) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
+  return NextResponse.json({
+    id: row.id,
+    name: row.name,
+    order_index: row.orderIndex,
+    source_plan_exercise_id: row.sourcePlanExerciseId,
+  });
+}

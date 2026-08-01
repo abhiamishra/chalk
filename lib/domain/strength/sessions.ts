@@ -57,6 +57,42 @@ export async function startSessionAnyway(): Promise<SessionWithDetails> {
   return attachDetails(session);
 }
 
+export async function updateSession(
+  id: number,
+  patch: { name?: string; overallRpe?: number | null; notes?: string | null; finishedAt?: Date | null },
+): Promise<Session | undefined> {
+  if (Object.keys(patch).length === 0) {
+    const [row] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+    return row;
+  }
+  const [row] = await db.update(sessions).set(patch).where(eq(sessions.id, id)).returning();
+  return row;
+}
+
+export async function updateSessionExercise(
+  id: number,
+  patch: { name?: string; orderIndex?: number },
+): Promise<SessionExercise | undefined> {
+  if (Object.keys(patch).length === 0) {
+    const [row] = await db.select().from(sessionExercises).where(eq(sessionExercises.id, id)).limit(1);
+    return row;
+  }
+  const [row] = await db.update(sessionExercises).set(patch).where(eq(sessionExercises.id, id)).returning();
+  return row;
+}
+
+export async function updateSet(
+  id: number,
+  patch: { weight?: number | null; reps?: number | null; rpe?: number | null; completed?: boolean },
+): Promise<SetRow | undefined> {
+  if (Object.keys(patch).length === 0) {
+    const [row] = await db.select().from(sets).where(eq(sets.id, id)).limit(1);
+    return row;
+  }
+  const [row] = await db.update(sets).set(patch).where(eq(sets.id, id)).returning();
+  return row;
+}
+
 async function getSessionByDate(date: string): Promise<SessionWithDetails | undefined> {
   const [session] = await db.select().from(sessions).where(eq(sessions.date, date)).limit(1);
   if (!session) return undefined;
