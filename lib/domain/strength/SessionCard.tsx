@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { formatDateLabel } from "./format";
+import { LoadDayList, LoadDifferentDay, type LoadableDay } from "./LoadPlanDay";
 import { StartAnywayButton } from "./StartAnywayButton";
 import type { serializeSession } from "./sessions";
 
@@ -11,7 +12,13 @@ export type SerializedSession = ReturnType<typeof serializeSession>;
 type SerializedExercise = SerializedSession["exercises"][number];
 type SerializedSet = SerializedExercise["sets"][number];
 
-export function RestState({ planDayName }: { planDayName: string }) {
+export function RestState({
+  planDayName,
+  loadableDays,
+}: {
+  planDayName: string;
+  loadableDays: LoadableDay[];
+}) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
       <span className="text-label uppercase text-muted">Today</span>
@@ -20,6 +27,7 @@ export function RestState({ planDayName }: { planDayName: string }) {
         {planDayName === "Rest" ? "No session planned for today." : `${planDayName} is a rest day.`}
       </p>
       <StartAnywayButton />
+      <LoadDayList days={loadableDays} />
       <div className="flex items-center gap-4">
         <Link href="/plan" className="text-label text-accent-strong">
           Edit your plan
@@ -212,6 +220,10 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
       </header>
 
       <div className="flex flex-col gap-3">
+        {!session.finished_at &&
+          !session.exercises.some((exercise) => exercise.sets.some((set) => set.completed)) && (
+            <LoadDifferentDay onLoaded={(loaded) => setSession(loaded)} />
+          )}
         {session.exercises.length === 0 && (
           <div className="flex flex-col items-start gap-2">
             <p className="text-label text-muted">No exercises yet.</p>

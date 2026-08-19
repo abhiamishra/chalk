@@ -47,6 +47,44 @@ export async function getTodaySessionOrRest(): Promise<TodayResult> {
   return { status: "session", session };
 }
 
+export type LoadPlanDayResult =
+  | { status: "loaded"; session: SessionWithDetails }
+  | { status: "invalid-day" }
+  | { status: "already-logged" };
+
+/** Loads a different weekday's planned workout into today's session (§6 mirror:
+ * the plan is only ever copied from, never touched). Creates today's session if
+ * absent; if it exists with nothing logged, replaces its name and exercises;
+ * refuses once any set is completed so logged work can't be discarded. */
+export async function loadPlanDayIntoToday(weekday: number): Promise<LoadPlanDayResult> {
+  const settings = await getSettings();
+  const { date } = getTodayInTimezone(settings.timezone);
+
+  const planDay = await getPlanDayByWeekday(weekday);
+  if (!planDay || planDay.isRest || planDay.exercises.length === 0) {
+    return { status: "invalid-day" };
+  }
+
+  const existing = await getSessionByDate(date);
+  if (!existing) {
+    return { status: "loaded", session: await createSessionFromPlan(date, planDay) };
+  }
+
+  const hasLoggedSet = existing.exercises.some((exercise) => exercise.sets.some((set) => set.completed));
+  if (hasLoggedSet) {
+    return { status: "already-logged" };
+  }
+
+  await db.delete(sessionExercises).where(eq(sessionExercises.sessionId, existing.id));
+  const [updated] = await db
+    .update(sessions)
+    .set({ name: planDay.name })
+    .where(eq(sessions.id, existing.id))
+    .returning();
+  await copyPlanExercisesIntoSession(updated.id, planDay.exercises);
+  return { status: "loaded", session: await attachDetails(updated) };
+}
+
 /** "Start a session anyway" on a rest day — creates an empty session for today.
  * Named generically ("Session") rather than copying the rest day's name, since
  * the user is explicitly overriding rest — they rename it via inline editing. */
@@ -230,11 +268,19 @@ async function createSessionFromPlan(
     return attachDetails(session);
   }
 
-  for (const [index, planExercise] of planDay.exercises.entries()) {
+  await copyPlanExercisesIntoSession(session.id, planDay.exercises);
+  return attachDetails(session);
+}
+
+async function copyPlanExercisesIntoSession(
+  sessionId: number,
+  planExercisesToCopy: PlanDayWithExercises["exercises"],
+): Promise<void> {
+  for (const [index, planExercise] of planExercisesToCopy.entries()) {
     const [sessionExercise] = await db
       .insert(sessionExercises)
       .values({
-        sessionId: session.id,
+        sessionId,
         name: planExercise.name,
         orderIndex: index,
         sourcePlanExerciseId: planExercise.id,
@@ -250,8 +296,6 @@ async function createSessionFromPlan(
       await db.insert(sets).values(setRows);
     }
   }
-
-  return attachDetails(session);
 }
 
 async function attachDetails(session: Session): Promise<SessionWithDetails> {

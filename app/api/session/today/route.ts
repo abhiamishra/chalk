@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { getTodaySessionOrRest, serializeSession, startSessionAnyway } from "@/lib/domain/strength/sessions";
+import {
+  getTodaySessionOrRest,
+  loadPlanDayIntoToday,
+  serializeSession,
+  startSessionAnyway,
+} from "@/lib/domain/strength/sessions";
 
 export async function GET() {
   const result = await getTodaySessionOrRest();
@@ -9,8 +14,33 @@ export async function GET() {
   return NextResponse.json({ rest: false, session: serializeSession(result.session) });
 }
 
-/** "Start a session anyway" on a rest day (§6) — force-creates today's session. */
-export async function POST() {
-  const session = await startSessionAnyway();
-  return NextResponse.json({ rest: false, session: serializeSession(session) });
+/** Force-creates today's session. With no body this is "start a session anyway"
+ * on a rest day (§6); with `{ weekday }` it loads that plan day's workout into
+ * today instead — replacing today's session only if nothing is logged yet. */
+export async function POST(request: Request) {
+  let weekday: unknown;
+  try {
+    const body = await request.json();
+    weekday = body?.weekday;
+  } catch {
+    // No JSON body — plain "start anyway".
+  }
+
+  if (weekday === undefined || weekday === null) {
+    const session = await startSessionAnyway();
+    return NextResponse.json({ rest: false, session: serializeSession(session) });
+  }
+
+  if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+    return NextResponse.json({ error: "weekday must be an integer 0-6" }, { status: 400 });
+  }
+
+  const result = await loadPlanDayIntoToday(weekday);
+  if (result.status === "invalid-day") {
+    return NextResponse.json({ error: "That day has no planned workout" }, { status: 400 });
+  }
+  if (result.status === "already-logged") {
+    return NextResponse.json({ error: "Sets are already logged today" }, { status: 409 });
+  }
+  return NextResponse.json({ rest: false, session: serializeSession(result.session) });
 }
