@@ -9,17 +9,21 @@ import {
   timestamp,
   unique,
 } from "drizzle-orm/pg-core";
+import { users } from "../../core/schema";
 
 // weekday follows JS Date#getDay(): 0 = Sunday ... 6 = Saturday.
 export const planDays = pgTable(
   "plan_days",
   {
     id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
     weekday: integer("weekday").notNull(),
     name: text("name").notNull(),
     isRest: boolean("is_rest").notNull().default(false),
   },
-  (table) => [unique("plan_days_weekday_unique").on(table.weekday)],
+  (table) => [unique("plan_days_user_weekday_unique").on(table.userId, table.weekday)],
 );
 
 export const planExercises = pgTable("plan_exercises", {
@@ -38,6 +42,9 @@ export const sessions = pgTable(
   "sessions",
   {
     id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
     date: date("date", { mode: "string" }).notNull(),
     name: text("name").notNull(),
     overallRpe: numeric("overall_rpe", { mode: "number" }),
@@ -45,7 +52,7 @@ export const sessions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
-  (table) => [unique("sessions_date_unique").on(table.date)],
+  (table) => [unique("sessions_user_date_unique").on(table.userId, table.date)],
 );
 
 export const sessionExercises = pgTable("session_exercises", {

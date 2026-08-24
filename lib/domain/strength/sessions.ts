@@ -1,6 +1,6 @@
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../core/db";
-import { getSettings } from "../../core/settings";
+import { getUserSettings } from "../../core/settings";
 import { getTodayInTimezone } from "../../core/time";
 import { getPlanDayByWeekday, type PlanDayWithExercises } from "./planDays";
 import {
@@ -20,30 +20,43 @@ export type TodayResult =
   | { status: "rest"; date: string; planDayName: string }
   | { status: "session"; session: SessionWithDetails };
 
+// Ownership subqueries: every mutation on a session/exercise/set is scoped up
+// the chain to sessions.user_id, so a guessed id from another user is a no-op.
+function ownedSessionIds(userId: number) {
+  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId));
+}
+
+function ownedSessionExerciseIds(userId: number) {
+  return db
+    .select({ id: sessionExercises.id })
+    .from(sessionExercises)
+    .where(inArray(sessionExercises.sessionId, ownedSessionIds(userId)));
+}
+
 /**
- * Today's session per CLAUDE.md §6: returns the existing session for
- * today's calendar date (in settings.timezone) if one exists; otherwise,
- * if today's plan day is a rest day (or has no exercises), returns a rest
- * state without creating anything; otherwise creates the session by
- * copying today's plan day and returns it.
+ * Today's session per CLAUDE.md §6: returns the user's existing session for
+ * today's calendar date (in their timezone) if one exists; otherwise, if
+ * today's plan day is a rest day (or has no exercises), returns a rest state
+ * without creating anything; otherwise creates the session by copying today's
+ * plan day and returns it.
  */
-export async function getTodaySessionOrRest(): Promise<TodayResult> {
-  const settings = await getSettings();
+export async function getTodaySessionOrRest(userId: number): Promise<TodayResult> {
+  const settings = await getUserSettings(userId);
   const { date, weekday } = getTodayInTimezone(settings.timezone);
 
-  const existing = await getSessionByDate(date);
+  const existing = await getSessionByDate(userId, date);
   if (existing) {
     return { status: "session", session: existing };
   }
 
-  const planDay = await getPlanDayByWeekday(weekday);
+  const planDay = await getPlanDayByWeekday(userId, weekday);
   const isRestDay = !planDay || planDay.isRest || planDay.exercises.length === 0;
 
   if (isRestDay) {
     return { status: "rest", date, planDayName: planDay?.name ?? "Rest" };
   }
 
-  const session = await createSessionFromPlan(date, planDay);
+  const session = await createSessionFromPlan(userId, date, planDay);
   return { status: "session", session };
 }
 
@@ -56,18 +69,18 @@ export type LoadPlanDayResult =
  * the plan is only ever copied from, never touched). Creates today's session if
  * absent; if it exists with nothing logged, replaces its name and exercises;
  * refuses once any set is completed so logged work can't be discarded. */
-export async function loadPlanDayIntoToday(weekday: number): Promise<LoadPlanDayResult> {
-  const settings = await getSettings();
+export async function loadPlanDayIntoToday(userId: number, weekday: number): Promise<LoadPlanDayResult> {
+  const settings = await getUserSettings(userId);
   const { date } = getTodayInTimezone(settings.timezone);
 
-  const planDay = await getPlanDayByWeekday(weekday);
+  const planDay = await getPlanDayByWeekday(userId, weekday);
   if (!planDay || planDay.isRest || planDay.exercises.length === 0) {
     return { status: "invalid-day" };
   }
 
-  const existing = await getSessionByDate(date);
+  const existing = await getSessionByDate(userId, date);
   if (!existing) {
-    return { status: "loaded", session: await createSessionFromPlan(date, planDay) };
+    return { status: "loaded", session: await createSessionFromPlan(userId, date, planDay) };
   }
 
   const hasLoggedSet = existing.exercises.some((exercise) => exercise.sets.some((set) => set.completed));
@@ -88,53 +101,73 @@ export async function loadPlanDayIntoToday(weekday: number): Promise<LoadPlanDay
 /** "Start a session anyway" on a rest day — creates an empty session for today.
  * Named generically ("Session") rather than copying the rest day's name, since
  * the user is explicitly overriding rest — they rename it via inline editing. */
-export async function startSessionAnyway(): Promise<SessionWithDetails> {
-  const settings = await getSettings();
+export async function startSessionAnyway(userId: number): Promise<SessionWithDetails> {
+  const settings = await getUserSettings(userId);
   const { date } = getTodayInTimezone(settings.timezone);
-  const { session } = await ensureSessionRow(date, "Session");
+  const { session } = await ensureSessionRow(userId, date, "Session");
   return attachDetails(session);
 }
 
 export async function updateSession(
+  userId: number,
   id: number,
   patch: { name?: string; overallRpe?: number | null; notes?: string | null; finishedAt?: Date | null },
 ): Promise<Session | undefined> {
+  const owned = and(eq(sessions.id, id), eq(sessions.userId, userId));
   if (Object.keys(patch).length === 0) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+    const [row] = await db.select().from(sessions).where(owned).limit(1);
     return row;
   }
-  const [row] = await db.update(sessions).set(patch).where(eq(sessions.id, id)).returning();
+  const [row] = await db.update(sessions).set(patch).where(owned).returning();
   return row;
 }
 
 export async function updateSessionExercise(
+  userId: number,
   id: number,
   patch: { name?: string; orderIndex?: number },
 ): Promise<SessionExercise | undefined> {
+  const owned = and(
+    eq(sessionExercises.id, id),
+    inArray(sessionExercises.sessionId, ownedSessionIds(userId)),
+  );
   if (Object.keys(patch).length === 0) {
-    const [row] = await db.select().from(sessionExercises).where(eq(sessionExercises.id, id)).limit(1);
+    const [row] = await db.select().from(sessionExercises).where(owned).limit(1);
     return row;
   }
-  const [row] = await db.update(sessionExercises).set(patch).where(eq(sessionExercises.id, id)).returning();
+  const [row] = await db.update(sessionExercises).set(patch).where(owned).returning();
   return row;
 }
 
 export async function updateSet(
+  userId: number,
   id: number,
   patch: { weight?: number | null; reps?: number | null; rpe?: number | null; completed?: boolean },
 ): Promise<SetRow | undefined> {
+  const owned = and(
+    eq(sets.id, id),
+    inArray(sets.sessionExerciseId, ownedSessionExerciseIds(userId)),
+  );
   if (Object.keys(patch).length === 0) {
-    const [row] = await db.select().from(sets).where(eq(sets.id, id)).limit(1);
+    const [row] = await db.select().from(sets).where(owned).limit(1);
     return row;
   }
-  const [row] = await db.update(sets).set(patch).where(eq(sets.id, id)).returning();
+  const [row] = await db.update(sets).set(patch).where(owned).returning();
   return row;
 }
 
 export async function addSessionExercise(
+  userId: number,
   sessionId: number,
   name: string,
-): Promise<SessionExercise & { sets: SetRow[] }> {
+): Promise<(SessionExercise & { sets: SetRow[] }) | undefined> {
+  const [session] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+    .limit(1);
+  if (!session) return undefined;
+
   const existing = await db
     .select({ id: sessionExercises.id })
     .from(sessionExercises)
@@ -144,11 +177,26 @@ export async function addSessionExercise(
   return { ...row, sets: [] };
 }
 
-export async function deleteSessionExercise(id: number): Promise<void> {
-  await db.delete(sessionExercises).where(eq(sessionExercises.id, id));
+export async function deleteSessionExercise(userId: number, id: number): Promise<void> {
+  await db
+    .delete(sessionExercises)
+    .where(and(eq(sessionExercises.id, id), inArray(sessionExercises.sessionId, ownedSessionIds(userId))));
 }
 
-export async function addSet(exerciseId: number, copyLast: boolean): Promise<SetRow> {
+export async function addSet(
+  userId: number,
+  exerciseId: number,
+  copyLast: boolean,
+): Promise<SetRow | undefined> {
+  const [exercise] = await db
+    .select({ id: sessionExercises.id })
+    .from(sessionExercises)
+    .where(
+      and(eq(sessionExercises.id, exerciseId), inArray(sessionExercises.sessionId, ownedSessionIds(userId))),
+    )
+    .limit(1);
+  if (!exercise) return undefined;
+
   const existingSets = await db
     .select()
     .from(sets)
@@ -176,14 +224,23 @@ export async function addSet(exerciseId: number, copyLast: boolean): Promise<Set
 // set_number is a stable, strictly-increasing insertion order per exercise —
 // it may have gaps after a delete. The UI displays the set's position in the
 // list ("Set 1, 2, 3…"), not this raw number, so no renumbering is needed here.
-export async function deleteSet(id: number): Promise<void> {
-  await db.delete(sets).where(eq(sets.id, id));
+export async function deleteSet(userId: number, id: number): Promise<void> {
+  await db
+    .delete(sets)
+    .where(and(eq(sets.id, id), inArray(sets.sessionExerciseId, ownedSessionExerciseIds(userId))));
 }
 
 /** Undo for "Start a session anyway": only deletes if no exercises have been
  * added yet, so it can never discard a session with real logged data. */
-export async function deleteEmptySession(id: number): Promise<"deleted" | "not-empty" | "not-found"> {
-  const [session] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+export async function deleteEmptySession(
+  userId: number,
+  id: number,
+): Promise<"deleted" | "not-empty" | "not-found"> {
+  const [session] = await db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.id, id), eq(sessions.userId, userId)))
+    .limit(1);
   if (!session) return "not-found";
 
   const [exerciseRow] = await db
@@ -207,10 +264,10 @@ export type SessionHistoryEntry = {
   completedSetCount: number;
 };
 
-/** Past sessions, most recent first. Inner-joins session_exercises so
- * abandoned "start a session anyway" sessions with nothing logged (see
+/** The user's past sessions, most recent first. Inner-joins session_exercises
+ * so abandoned "start a session anyway" sessions with nothing logged (see
  * deleteEmptySession) never show up here even if one slips through. */
-export async function getSessionHistory(limit = 60): Promise<SessionHistoryEntry[]> {
+export async function getSessionHistory(userId: number, limit = 60): Promise<SessionHistoryEntry[]> {
   const rows = await db
     .select({
       id: sessions.id,
@@ -224,6 +281,7 @@ export async function getSessionHistory(limit = 60): Promise<SessionHistoryEntry
     .from(sessions)
     .innerJoin(sessionExercises, eq(sessionExercises.sessionId, sessions.id))
     .leftJoin(sets, eq(sets.sessionExerciseId, sessionExercises.id))
+    .where(eq(sessions.userId, userId))
     .groupBy(sessions.id)
     .orderBy(desc(sessions.date))
     .limit(limit);
@@ -231,38 +289,55 @@ export async function getSessionHistory(limit = 60): Promise<SessionHistoryEntry
   return rows;
 }
 
-export async function getSessionById(id: number): Promise<SessionWithDetails | undefined> {
-  const [session] = await db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
+export async function getSessionById(userId: number, id: number): Promise<SessionWithDetails | undefined> {
+  const [session] = await db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.id, id), eq(sessions.userId, userId)))
+    .limit(1);
   if (!session) return undefined;
   return attachDetails(session);
 }
 
-async function getSessionByDate(date: string): Promise<SessionWithDetails | undefined> {
-  const [session] = await db.select().from(sessions).where(eq(sessions.date, date)).limit(1);
+async function getSessionByDate(userId: number, date: string): Promise<SessionWithDetails | undefined> {
+  const [session] = await db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.userId, userId), eq(sessions.date, date)))
+    .limit(1);
   if (!session) return undefined;
   return attachDetails(session);
 }
 
-/** Inserts today's session row, tolerating the first-load race via the
- * unique constraint on sessions.date — the loser re-selects the winner's row. */
-async function ensureSessionRow(date: string, name: string): Promise<{ session: Session; created: boolean }> {
+/** Inserts today's session row, tolerating the first-load race via the unique
+ * constraint on (user_id, date) — the loser re-selects the winner's row. */
+async function ensureSessionRow(
+  userId: number,
+  date: string,
+  name: string,
+): Promise<{ session: Session; created: boolean }> {
   const inserted = await db
     .insert(sessions)
-    .values({ date, name })
-    .onConflictDoNothing({ target: sessions.date })
+    .values({ userId, date, name })
+    .onConflictDoNothing({ target: [sessions.userId, sessions.date] })
     .returning();
   if (inserted[0]) {
     return { session: inserted[0], created: true };
   }
-  const [existing] = await db.select().from(sessions).where(eq(sessions.date, date)).limit(1);
+  const [existing] = await db
+    .select()
+    .from(sessions)
+    .where(and(eq(sessions.userId, userId), eq(sessions.date, date)))
+    .limit(1);
   return { session: existing, created: false };
 }
 
 async function createSessionFromPlan(
+  userId: number,
   date: string,
   planDay: PlanDayWithExercises,
 ): Promise<SessionWithDetails> {
-  const { session, created } = await ensureSessionRow(date, planDay.name);
+  const { session, created } = await ensureSessionRow(userId, date, planDay.name);
   if (!created) {
     // Lost the race to a concurrent request — that request already populated it.
     return attachDetails(session);

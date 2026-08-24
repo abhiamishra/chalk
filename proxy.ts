@@ -1,39 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { constantTimeEqual, SESSION_COOKIE } from "./lib/core/auth";
+import { SESSION_COOKIE, verifySessionToken } from "./lib/core/auth";
 
-const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+// Multi-user auth: /login sets a signed session cookie (userId + expiry,
+// HMAC'd with APP_TOKEN). The proxy verifies it statelessly — no DB here.
+const PUBLIC_PATHS = ["/login", "/api/auth/login"];
 
-// Single-user auth (§12): the NFC Shortcut opens /?k=<APP_TOKEN>. The token
-// itself never touches the NFC tag — only the Shortcut injects it.
-export function proxy(request: NextRequest) {
-  const appToken = process.env.APP_TOKEN;
-  if (!appToken) {
+export async function proxy(request: NextRequest) {
+  const secret = process.env.APP_TOKEN;
+  if (!secret) {
     return new NextResponse("Server misconfigured: APP_TOKEN is not set.", { status: 500 });
   }
 
-  const url = request.nextUrl;
-  const tokenFromQuery = url.searchParams.get("k");
-
-  if (tokenFromQuery && constantTimeEqual(tokenFromQuery, appToken)) {
-    const cleanUrl = url.clone();
-    cleanUrl.searchParams.delete("k");
-    const response = NextResponse.redirect(cleanUrl);
-    response.cookies.set(SESSION_COOKIE, appToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: ONE_YEAR_SECONDS,
-    });
-    return response;
-  }
-
-  const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
-  if (sessionCookie && constantTimeEqual(sessionCookie, appToken)) {
+  const { pathname } = request.nextUrl;
+  if (PUBLIC_PATHS.includes(pathname)) {
     return NextResponse.next();
   }
 
-  return new NextResponse("Unauthorized", { status: 401 });
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (token && (await verifySessionToken(token, secret)) !== null) {
+    return NextResponse.next();
+  }
+
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const loginUrl = request.nextUrl.clone();
+  loginUrl.pathname = "/login";
+  loginUrl.search = "";
+  return NextResponse.redirect(loginUrl);
 }
 
 export const config = {

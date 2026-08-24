@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import {
   getTodaySessionOrRest,
   loadPlanDayIntoToday,
@@ -7,7 +8,10 @@ import {
 } from "@/lib/domain/strength/sessions";
 
 export async function GET() {
-  const result = await getTodaySessionOrRest();
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const result = await getTodaySessionOrRest(userId);
   if (result.status === "rest") {
     return NextResponse.json({ rest: true, date: result.date, plan_day_name: result.planDayName });
   }
@@ -18,6 +22,9 @@ export async function GET() {
  * on a rest day (§6); with `{ weekday }` it loads that plan day's workout into
  * today instead — replacing today's session only if nothing is logged yet. */
 export async function POST(request: Request) {
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
   let weekday: unknown;
   try {
     const body = await request.json();
@@ -27,7 +34,7 @@ export async function POST(request: Request) {
   }
 
   if (weekday === undefined || weekday === null) {
-    const session = await startSessionAnyway();
+    const session = await startSessionAnyway(userId);
     return NextResponse.json({ rest: false, session: serializeSession(session) });
   }
 
@@ -35,7 +42,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "weekday must be an integer 0-6" }, { status: 400 });
   }
 
-  const result = await loadPlanDayIntoToday(weekday);
+  const result = await loadPlanDayIntoToday(userId, weekday);
   if (result.status === "invalid-day") {
     return NextResponse.json({ error: "That day has no planned workout" }, { status: 400 });
   }

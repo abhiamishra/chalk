@@ -1,9 +1,14 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { formatDateLabel } from "@/lib/domain/strength/format";
 import { getSessionHistory } from "@/lib/domain/strength/sessions";
 
 export default async function HistoryPage() {
-  const entries = await getSessionHistory();
+  const userId = await getCurrentUserId();
+  if (!userId) redirect("/login");
+
+  const entries = await getSessionHistory(userId);
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-6">

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { updatePlanDay } from "@/lib/domain/strength/planExercises";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const dayId = Number(id);
   if (!Number.isInteger(dayId)) {
@@ -13,7 +17,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (typeof body.name === "string") patch.name = body.name;
   if (typeof body.is_rest === "boolean") patch.isRest = body.is_rest;
 
-  const row = await updatePlanDay(dayId, patch);
+  const row = await updatePlanDay(userId, dayId, patch);
   if (!row) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }

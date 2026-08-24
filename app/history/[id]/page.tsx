@@ -1,14 +1,18 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { formatDateLabel } from "@/lib/domain/strength/format";
 import { getSessionById, serializeSession } from "@/lib/domain/strength/sessions";
 
 export default async function HistoryDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const userId = await getCurrentUserId();
+  if (!userId) redirect("/login");
+
   const { id } = await params;
   const sessionId = Number(id);
   if (!Number.isInteger(sessionId)) notFound();
 
-  const session = await getSessionById(sessionId);
+  const session = await getSessionById(userId, sessionId);
   if (!session) notFound();
 
   const data = serializeSession(session);

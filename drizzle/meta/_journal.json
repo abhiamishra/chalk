@@ -15,6 +15,20 @@
       "when": 1785548132239,
       "tag": "0001_graceful_the_liberteens",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1787582424481,
+      "tag": "0002_fantastic_donald_blake",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1787583744437,
+      "tag": "0003_equal_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

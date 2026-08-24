@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { getWeeklyPlan } from "@/lib/domain/strength/planDays";
 
 export async function GET() {
-  const days = await getWeeklyPlan();
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const days = await getWeeklyPlan(userId);
   return NextResponse.json({
     days: days.map((day) => ({
       id: day.id,

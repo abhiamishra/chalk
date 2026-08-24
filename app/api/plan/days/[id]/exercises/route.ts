@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { addPlanExercise } from "@/lib/domain/strength/planExercises";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const planDayId = Number(id);
   if (!Number.isInteger(planDayId)) {
@@ -25,12 +29,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       ? null
       : Number(body.target_weight);
 
-  const row = await addPlanExercise(planDayId, {
+  const row = await addPlanExercise(userId, planDayId, {
     name: body.name.trim(),
     targetSets,
     targetReps,
     targetWeight,
   });
+  if (!row) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
 
   return NextResponse.json(
     {

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { addSet } from "@/lib/domain/strength/sessions";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const exerciseId = Number(id);
   if (!Number.isInteger(exerciseId)) {
@@ -11,7 +15,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const body = await request.json().catch(() => ({}));
   const copyLast = body.copyLast === true;
 
-  const row = await addSet(exerciseId, copyLast);
+  const row = await addSet(userId, exerciseId, copyLast);
+  if (!row) {
+    return NextResponse.json({ error: "not found" }, { status: 404 });
+  }
   return NextResponse.json(
     {
       id: row.id,

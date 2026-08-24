@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUserId } from "@/lib/core/currentUser";
 import { deleteEmptySession, updateSession } from "@/lib/domain/strength/sessions";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const sessionId = Number(id);
   if (!Number.isInteger(sessionId)) {
@@ -9,7 +13,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   const body = await request.json();
-  const patch: Parameters<typeof updateSession>[1] = {};
+  const patch: Parameters<typeof updateSession>[2] = {};
   if (typeof body.name === "string") patch.name = body.name;
   if (body.overall_rpe !== undefined) {
     patch.overallRpe = body.overall_rpe === null ? null : Number(body.overall_rpe);
@@ -21,7 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     patch.finishedAt = body.finished_at === null ? null : new Date(body.finished_at);
   }
 
-  const row = await updateSession(sessionId, patch);
+  const row = await updateSession(userId, sessionId, patch);
   if (!row) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
@@ -37,13 +41,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const userId = await getCurrentUserId();
+  if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const sessionId = Number(id);
   if (!Number.isInteger(sessionId)) {
     return NextResponse.json({ error: "invalid id" }, { status: 400 });
   }
 
-  const result = await deleteEmptySession(sessionId);
+  const result = await deleteEmptySession(userId, sessionId);
   if (result === "not-found") {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }

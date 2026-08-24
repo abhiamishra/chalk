@@ -1,9 +1,14 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/core/currentUser";
 import { getWeeklyPlan } from "@/lib/domain/strength/planDays";
 import { PlanBuilder, type PlanDayData } from "@/lib/domain/strength/PlanBuilder";
 
 export default async function PlanPage() {
-  const days = await getWeeklyPlan();
+  const currentUser = await getCurrentUser();
+  if (!currentUser) redirect("/login");
+
+  const days = await getWeeklyPlan(currentUser.id);
 
   const initialDays: PlanDayData[] = days.map((day) => ({
     id: day.id,
@@ -25,6 +30,11 @@ export default async function PlanPage() {
       <header className="flex items-center justify-between">
         <h1 className="font-display text-xl font-semibold tracking-tight">Your plan</h1>
         <div className="flex items-center gap-4">
+          {currentUser.isAdmin && (
+            <Link href="/admin/users" className="text-label text-accent-strong">
+              Manage users
+            </Link>
+          )}
           <Link href="/history" className="text-label text-accent-strong">
             History
           </Link>
