@@ -1,6 +1,8 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
+  index,
   integer,
   numeric,
   pgTable,
@@ -55,17 +57,25 @@ export const sessions = pgTable(
   (table) => [unique("sessions_user_date_unique").on(table.userId, table.date)],
 );
 
-export const sessionExercises = pgTable("session_exercises", {
-  id: serial("id").primaryKey(),
-  sessionId: integer("session_id")
-    .notNull()
-    .references(() => sessions.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  orderIndex: integer("order_index").notNull().default(0),
-  sourcePlanExerciseId: integer("source_plan_exercise_id").references(() => planExercises.id, {
-    onDelete: "set null",
-  }),
-});
+export const sessionExercises = pgTable(
+  "session_exercises",
+  {
+    id: serial("id").primaryKey(),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    orderIndex: integer("order_index").notNull().default(0),
+    sourcePlanExerciseId: integer("source_plan_exercise_id").references(() => planExercises.id, {
+      onDelete: "set null",
+    }),
+  },
+  // getPreviousPerformance matches exercises across sessions by normalized name;
+  // this functional index serves that lower(trim(name)) lookup.
+  (table) => [
+    index("session_exercises_name_lower_idx").on(sql`lower(trim(${table.name}))`),
+  ],
+);
 
 export const sets = pgTable("sets", {
   id: serial("id").primaryKey(),

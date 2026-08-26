@@ -1,7 +1,11 @@
 import { redirect } from "next/navigation";
 import { getCurrentUserId } from "@/lib/core/currentUser";
 import { getWeeklyPlan } from "@/lib/domain/strength/planDays";
-import { getTodaySessionOrRest, serializeSession } from "@/lib/domain/strength/sessions";
+import {
+  attachPreviousPerformance,
+  getTodaySessionOrRest,
+  serializeSession,
+} from "@/lib/domain/strength/sessions";
 import { RestState, SessionCard } from "@/lib/domain/strength/SessionCard";
 
 export default async function CardPage() {
@@ -18,5 +22,6 @@ export default async function CardPage() {
     return <RestState planDayName={result.planDayName} loadableDays={loadableDays} />;
   }
 
-  return <SessionCard session={serializeSession(result.session)} />;
+  const session = await attachPreviousPerformance(userId, serializeSession(result.session));
+  return <SessionCard session={session} />;
 }
