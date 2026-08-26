@@ -1,0 +1,1 @@
+CREATE INDEX "session_exercises_name_lower_idx" ON "session_exercises" USING btree (lower(trim("name")));

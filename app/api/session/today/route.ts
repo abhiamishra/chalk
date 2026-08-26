@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "@/lib/core/currentUser";
 import {
+  attachPreviousPerformance,
   getTodaySessionOrRest,
   loadPlanDayIntoToday,
   serializeSession,
@@ -15,7 +16,8 @@ export async function GET() {
   if (result.status === "rest") {
     return NextResponse.json({ rest: true, date: result.date, plan_day_name: result.planDayName });
   }
-  return NextResponse.json({ rest: false, session: serializeSession(result.session) });
+  const session = await attachPreviousPerformance(userId, serializeSession(result.session));
+  return NextResponse.json({ rest: false, session });
 }
 
 /** Force-creates today's session. With no body this is "start a session anyway"
@@ -34,8 +36,9 @@ export async function POST(request: Request) {
   }
 
   if (weekday === undefined || weekday === null) {
-    const session = await startSessionAnyway(userId);
-    return NextResponse.json({ rest: false, session: serializeSession(session) });
+    const created = await startSessionAnyway(userId);
+    const session = await attachPreviousPerformance(userId, serializeSession(created));
+    return NextResponse.json({ rest: false, session });
   }
 
   if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
@@ -49,5 +52,6 @@ export async function POST(request: Request) {
   if (result.status === "already-logged") {
     return NextResponse.json({ error: "Sets are already logged today" }, { status: 409 });
   }
-  return NextResponse.json({ rest: false, session: serializeSession(result.session) });
+  const session = await attachPreviousPerformance(userId, serializeSession(result.session));
+  return NextResponse.json({ rest: false, session });
 }

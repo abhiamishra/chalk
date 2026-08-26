@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "../../core/db";
 import { getUserSettings } from "../../core/settings";
 import { getTodayInTimezone } from "../../core/time";
@@ -160,9 +160,9 @@ export async function addSessionExercise(
   userId: number,
   sessionId: number,
   name: string,
-): Promise<(SessionExercise & { sets: SetRow[] }) | undefined> {
+): Promise<{ exercise: SessionExercise & { sets: SetRow[] }; sessionDate: string } | undefined> {
   const [session] = await db
-    .select({ id: sessions.id })
+    .select({ id: sessions.id, date: sessions.date })
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
     .limit(1);
@@ -174,7 +174,7 @@ export async function addSessionExercise(
     .where(eq(sessionExercises.sessionId, sessionId));
   const orderIndex = existing.length;
   const [row] = await db.insert(sessionExercises).values({ sessionId, name, orderIndex }).returning();
-  return { ...row, sets: [] };
+  return { exercise: { ...row, sets: [] }, sessionDate: session.date };
 }
 
 export async function deleteSessionExercise(userId: number, id: number): Promise<void> {
@@ -408,6 +408,9 @@ export function serializeSession(session: SessionWithDetails) {
       name: exercise.name,
       order_index: exercise.orderIndex,
       source_plan_exercise_id: exercise.sourcePlanExerciseId,
+      // What the user did the last time they trained this exercise (by name),
+      // filled in by attachPreviousPerformance; null until then / no history.
+      previous: null as PreviousPerformance | null,
       sets: exercise.sets.map((set) => ({
         id: set.id,
         set_number: set.setNumber,
@@ -416,6 +419,87 @@ export function serializeSession(session: SessionWithDetails) {
         rpe: set.rpe,
         completed: set.completed,
       })),
+    })),
+  };
+}
+
+export type PreviousPerformance = {
+  date: string;
+  sets: { weight: number | null; reps: number | null; rpe: number | null }[];
+};
+
+// Exercises are matched across sessions by name alone (no exercise catalog),
+// so normalize consistently — case- and whitespace-insensitive.
+function normalizeExerciseName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/**
+ * For each given exercise name, the completed sets from the MOST RECENT session
+ * before `beforeDate` that logged that exercise — the "last time" reference the
+ * card shows for progressive overload. Keyed by normalized name; names with no
+ * prior completed sets are simply absent. Read-only.
+ */
+export async function getPreviousPerformance(
+  userId: number,
+  beforeDate: string,
+  names: string[],
+): Promise<Map<string, PreviousPerformance>> {
+  const normalizedNames = [...new Set(names.map(normalizeExerciseName))].filter(Boolean);
+  if (normalizedNames.length === 0) return new Map();
+
+  const rows = await db
+    .select({
+      name: sessionExercises.name,
+      date: sessions.date,
+      weight: sets.weight,
+      reps: sets.reps,
+      rpe: sets.rpe,
+      setNumber: sets.setNumber,
+    })
+    .from(sets)
+    .innerJoin(sessionExercises, eq(sessionExercises.id, sets.sessionExerciseId))
+    .innerJoin(sessions, eq(sessions.id, sessionExercises.sessionId))
+    .where(
+      and(
+        eq(sessions.userId, userId),
+        lt(sessions.date, beforeDate),
+        eq(sets.completed, true),
+        inArray(sql`lower(trim(${sessionExercises.name}))`, normalizedNames),
+      ),
+    )
+    .orderBy(desc(sessions.date), asc(sets.setNumber));
+
+  // Rows arrive newest-date-first. For each name keep only its first (most
+  // recent) date, collecting every completed set from that date.
+  const result = new Map<string, PreviousPerformance>();
+  for (const row of rows) {
+    const key = normalizeExerciseName(row.name);
+    const existing = result.get(key);
+    if (!existing) {
+      result.set(key, { date: row.date, sets: [{ weight: row.weight, reps: row.reps, rpe: row.rpe }] });
+    } else if (existing.date === row.date) {
+      existing.sets.push({ weight: row.weight, reps: row.reps, rpe: row.rpe });
+    }
+    // Older dates for an already-seen name are ignored.
+  }
+  return result;
+}
+
+/** Fills the `previous` field on each exercise of a serialized session with its
+ * last-time performance. The one call every card-feeding path should make so
+ * the progressive-overload reference is present wherever the session renders. */
+export async function attachPreviousPerformance(
+  userId: number,
+  serialized: ReturnType<typeof serializeSession>,
+): Promise<ReturnType<typeof serializeSession>> {
+  const names = serialized.exercises.map((exercise) => exercise.name);
+  const previousByName = await getPreviousPerformance(userId, serialized.date, names);
+  return {
+    ...serialized,
+    exercises: serialized.exercises.map((exercise) => ({
+      ...exercise,
+      previous: previousByName.get(normalizeExerciseName(exercise.name)) ?? null,
     })),
   };
 }

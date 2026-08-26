@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { formatDateLabel } from "./format";
 import { LoadDayList, LoadDifferentDay, type LoadableDay } from "./LoadPlanDay";
+import { bestSet, estimatedOneRepMax, trend, type Trend } from "./progression";
 import { StartAnywayButton } from "./StartAnywayButton";
 import type { serializeSession } from "./sessions";
 
@@ -219,6 +220,8 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
         </div>
       </header>
 
+      {session.finished_at && <FinishRecap exercises={session.exercises} />}
+
       <div className="flex flex-col gap-3">
         {!session.finished_at &&
           !session.exercises.some((exercise) => exercise.sets.some((set) => set.completed)) && (
@@ -315,6 +318,97 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
   );
 }
 
+/** "185×5" for a logged set; null when there's nothing to show. */
+function formatSetShort(weight: number | null, reps: number | null): string | null {
+  if (weight === null && reps === null) return null;
+  return `${weight ?? "—"}×${reps ?? "—"}`;
+}
+
+/** What the user did last time they trained this exercise — the on-open
+ * progressive-overload reference. Numbers only, no comparison (that's the
+ * Finish recap's job). */
+function PreviousSummary({ previous }: { previous: SerializedExercise["previous"] }) {
+  if (!previous) return null;
+  const parts = previous.sets
+    .map((set) => formatSetShort(set.weight, set.reps))
+    .filter((part): part is string => part !== null);
+  if (parts.length === 0) return null;
+  return (
+    <p className="mt-1 text-label tabular-nums text-muted">
+      Last · {formatDateLabel(previous.date)} · {parts.join(", ")}
+    </p>
+  );
+}
+
+const TREND_META: Record<Trend, { symbol: string; className: string; label: string }> = {
+  up: { symbol: "↑", className: "text-logged", label: "beat last time" },
+  same: { symbol: "→", className: "text-accent-strong", label: "matched last time" },
+  down: { symbol: "↓", className: "text-muted", label: "below last time" },
+};
+
+/** Shown inline once the session is finished: per-exercise best-set comparison
+ * (by estimated 1RM) against last time. The "how'd I do?" moment — deliberately
+ * only at Finish, never live while logging. Exercises without a comparable set
+ * on both sides are omitted. */
+function FinishRecap({ exercises }: { exercises: SerializedExercise[] }) {
+  const rows = exercises
+    .map((exercise) => {
+      const todayBest = bestSet(
+        exercise.sets.map((set) => ({ weight: set.weight, reps: set.reps, completed: set.completed })),
+      );
+      const lastBest = exercise.previous
+        ? bestSet(exercise.previous.sets.map((set) => ({ weight: set.weight, reps: set.reps, completed: true })))
+        : null;
+      return { name: exercise.name, todayBest, lastBest, direction: trend(todayBest, lastBest) };
+    })
+    .filter(
+      (row): row is { name: string; todayBest: { weight: number; reps: number }; lastBest: { weight: number; reps: number }; direction: Trend } =>
+        row.direction !== null,
+    );
+
+  if (rows.length === 0) return null;
+
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+      <div className="flex items-baseline justify-between">
+        <span className="text-label uppercase text-muted">vs last time</span>
+        <span className="text-label uppercase text-muted">est. 1RM</span>
+      </div>
+      <div className="flex flex-col gap-3">
+        {rows.map((row) => {
+          const meta = TREND_META[row.direction];
+          const lastE1rm = Math.round(estimatedOneRepMax(row.lastBest.weight, row.lastBest.reps));
+          const todayE1rm = Math.round(estimatedOneRepMax(row.todayBest.weight, row.todayBest.reps));
+          return (
+            <div key={row.name} className="flex flex-col gap-0.5">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-display text-chalk">{row.name}</span>
+                <span className="shrink-0 tabular-nums text-muted">{lastE1rm}</span>
+                <span className="shrink-0 text-muted" aria-hidden>
+                  →
+                </span>
+                <span className="shrink-0 font-display text-lg font-semibold tabular-nums text-chalk">
+                  {todayE1rm}
+                </span>
+                <span className={`w-5 shrink-0 text-center text-lg ${meta.className}`} title={meta.label}>
+                  <span aria-hidden>{meta.symbol}</span>
+                  <span className="sr-only">{meta.label}</span>
+                </span>
+              </div>
+              <span className="text-label tabular-nums text-muted">
+                {row.lastBest.weight}×{row.lastBest.reps} → {row.todayBest.weight}×{row.todayBest.reps}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-label text-muted">
+        Your best set each session, compared by estimated 1RM (weight × reps).
+      </p>
+    </section>
+  );
+}
+
 function ExerciseSection({
   exercise,
   onPatchExercise,
@@ -356,6 +450,8 @@ function ExerciseSection({
           ×
         </button>
       </div>
+
+      <PreviousSummary previous={exercise.previous} />
 
       <div className="mt-3 flex flex-col gap-1.5">
         {exercise.sets.length === 0 && <p className="text-label text-muted">No sets yet.</p>}
