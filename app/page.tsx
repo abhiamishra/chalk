@@ -4,6 +4,7 @@ import { getWeeklyPlan } from "@/lib/domain/strength/planDays";
 import {
   attachPreviousPerformance,
   getTodaySessionOrRest,
+  isTodayRestDay,
   serializeSession,
 } from "@/lib/domain/strength/sessions";
 import { RestState, SessionCard } from "@/lib/domain/strength/SessionCard";
@@ -23,5 +24,6 @@ export default async function CardPage() {
   }
 
   const session = await attachPreviousPerformance(userId, serializeSession(result.session));
-  return <SessionCard session={session} />;
+  const todayIsRest = await isTodayRestDay(userId);
+  return <SessionCard session={session} todayIsRest={todayIsRest} />;
 }

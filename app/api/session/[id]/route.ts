@@ -55,7 +55,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
   if (result === "not-empty") {
-    return NextResponse.json({ error: "session has exercises" }, { status: 409 });
+    return NextResponse.json({ error: "session has logged sets" }, { status: 409 });
   }
   return new NextResponse(null, { status: 204 });
 }

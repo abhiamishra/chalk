@@ -85,7 +85,13 @@ async function patchJson(url: string, body: unknown) {
   });
 }
 
-export function SessionCard({ session: initialSession }: { session: SerializedSession }) {
+export function SessionCard({
+  session: initialSession,
+  todayIsRest = false,
+}: {
+  session: SerializedSession;
+  todayIsRest?: boolean;
+}) {
   const router = useRouter();
   const [session, setSession] = useState(initialSession);
   const [addingExercise, setAddingExercise] = useState(false);
@@ -197,6 +203,10 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
     schedule("session-finish", () => patchJson(`/api/session/${session.id}`, { finished_at }), 0);
   }
 
+  const hasLoggedSets = session.exercises.some((exercise) =>
+    exercise.sets.some((set) => set.completed),
+  );
+
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-28 pt-6">
       <header className="flex items-baseline justify-between gap-3">
@@ -223,22 +233,23 @@ export function SessionCard({ session: initialSession }: { session: SerializedSe
       {session.finished_at && <FinishRecap exercises={session.exercises} />}
 
       <div className="flex flex-col gap-3">
-        {!session.finished_at &&
-          !session.exercises.some((exercise) => exercise.sets.some((set) => set.completed)) && (
-            <LoadDifferentDay onLoaded={(loaded) => setSession(loaded)} />
-          )}
-        {session.exercises.length === 0 && (
+        {!session.finished_at && !hasLoggedSets && (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-label text-muted">No exercises yet.</p>
-            <button
-              type="button"
-              onClick={backToRestDay}
-              disabled={leavingRest}
-              className="text-label text-accent-strong disabled:opacity-50"
-            >
-              {leavingRest ? "…" : "Not training today? Back to rest day"}
-            </button>
+            <LoadDifferentDay onLoaded={(loaded) => setSession(loaded)} />
+            {todayIsRest && (
+              <button
+                type="button"
+                onClick={backToRestDay}
+                disabled={leavingRest}
+                className="text-label text-muted hover:text-chalk disabled:opacity-50"
+              >
+                {leavingRest ? "…" : "Not training today? Back to rest day"}
+              </button>
+            )}
           </div>
+        )}
+        {session.exercises.length === 0 && (
+          <p className="text-label text-muted">No exercises yet.</p>
         )}
         {session.exercises.map((exercise) => (
           <ExerciseSection

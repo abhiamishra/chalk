@@ -60,6 +60,17 @@ export async function getTodaySessionOrRest(userId: number): Promise<TodayResult
   return { status: "session", session };
 }
 
+/** Whether today's plan day is a rest day, independent of whether a session
+ * already exists. Lets the card offer "back to rest day" for a session that was
+ * force-created (start anyway / load a different day) on an actual rest day —
+ * getTodaySessionOrRest can't tell you this once the session exists. */
+export async function isTodayRestDay(userId: number): Promise<boolean> {
+  const settings = await getUserSettings(userId);
+  const { weekday } = getTodayInTimezone(settings.timezone);
+  const planDay = await getPlanDayByWeekday(userId, weekday);
+  return !planDay || planDay.isRest || planDay.exercises.length === 0;
+}
+
 export type LoadPlanDayResult =
   | { status: "loaded"; session: SessionWithDetails }
   | { status: "invalid-day" }
@@ -230,8 +241,11 @@ export async function deleteSet(userId: number, id: number): Promise<void> {
     .where(and(eq(sets.id, id), inArray(sets.sessionExerciseId, ownedSessionExerciseIds(userId))));
 }
 
-/** Undo for "Start a session anyway": only deletes if no exercises have been
- * added yet, so it can never discard a session with real logged data. */
+/** Discard for a force-created session ("Start a session anyway" or "Load a
+ * different day" on a rest day): deletes as long as nothing has been logged, so
+ * it can never throw away real work. "Logged" means a completed set — a loaded
+ * day carries plan exercises with empty sets, which are safe to discard. The
+ * sessions→exercises→sets cascade cleans up the copied plan rows. */
 export async function deleteEmptySession(
   userId: number,
   id: number,
@@ -243,12 +257,13 @@ export async function deleteEmptySession(
     .limit(1);
   if (!session) return "not-found";
 
-  const [exerciseRow] = await db
-    .select({ id: sessionExercises.id })
-    .from(sessionExercises)
-    .where(eq(sessionExercises.sessionId, id))
+  const [loggedSet] = await db
+    .select({ id: sets.id })
+    .from(sets)
+    .innerJoin(sessionExercises, eq(sessionExercises.id, sets.sessionExerciseId))
+    .where(and(eq(sessionExercises.sessionId, id), eq(sets.completed, true)))
     .limit(1);
-  if (exerciseRow) return "not-empty";
+  if (loggedSet) return "not-empty";
 
   await db.delete(sessions).where(eq(sessions.id, id));
   return "deleted";
